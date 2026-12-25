@@ -483,14 +483,29 @@ export function VoiceRoomPage({ roomId, selfUserId, onExitRoom }: VoiceRoomPageP
               variant={pushToTalkActive && microphoneAllowed ? 'primary' : 'secondary'}
               size="sm"
               disabled={micState.moderationMuted || micState.selfMuted || !micState.microphonePermissionGranted}
+              title={
+                micState.moderationMuted
+                  ? 'Blocked by moderation mute'
+                  : micState.selfMuted
+                    ? 'Click Unmute first to use Push-to-Talk'
+                    : `Hold ${formatKeyCode(audioSettings.pushToTalkKey)} or press and hold this button to talk`
+              }
               onMouseDown={() => setManualPttActive(true)}
-              onMouseUp={() => setManualPttActive(false)}
+              onMouseUp={(e) => {
+                setManualPttActive(false);
+                e.currentTarget.blur();
+              }}
               onMouseLeave={() => setManualPttActive(false)}
               onTouchStart={() => setManualPttActive(true)}
-              onTouchEnd={() => setManualPttActive(false)}
+              onTouchEnd={(e) => {
+                setManualPttActive(false);
+                e.currentTarget.blur();
+              }}
               leftIcon={<Mic className="h-4 w-4" />}
             >
-              Hold to Talk
+              {pushToTalkActive && microphoneAllowed
+                ? 'Talking…'
+                : `Hold to Talk (${formatKeyCode(audioSettings.pushToTalkKey)})`}
             </Button>
           ) : null}
 

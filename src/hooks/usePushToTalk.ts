@@ -11,8 +11,16 @@ function isTypingElement(target: EventTarget | null): boolean {
   );
 }
 
+function matchesKey(event: KeyboardEvent, keyCode: string): boolean {
+  if (event.code === keyCode) return true;
+  if (keyCode === 'Space' && event.key === ' ') return true;
+  if (keyCode.length === 1 && event.key.toLowerCase() === keyCode.toLowerCase()) return true;
+  return false;
+}
+
 /**
  * Tracks whether the configured Push-to-Talk key is held while the GameVoice tab is active.
+ * Uses capture phase and prevents Space from triggering focused buttons (like Mute/Unmute).
  * Always resets to false on keyup, window blur, or tab visibility loss so mics never stick open.
  */
 export function usePushToTalk(keyCode: string, enabled: boolean): boolean {
@@ -25,17 +33,21 @@ export function usePushToTalk(keyCode: string, enabled: boolean): boolean {
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.code !== keyCode || isTypingElement(event.target)) {
+      if (!matchesKey(event, keyCode) || isTypingElement(event.target)) {
         return;
       }
-      if (keyCode === 'Space') {
-        event.preventDefault();
+      // Prevent Space/Enter/etc. from clicking whichever button happens to be focused (e.g. Mute).
+      event.preventDefault();
+      if (!event.repeat) {
+        setActive(true);
       }
-      setActive(true);
     };
 
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code === keyCode) {
+      if (matchesKey(event, keyCode)) {
+        if (!isTypingElement(event.target)) {
+          event.preventDefault();
+        }
         setActive(false);
       }
     };
@@ -48,14 +60,14 @@ export function usePushToTalk(keyCode: string, enabled: boolean): boolean {
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('blur', reset);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', reset);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       setActive(false);
