@@ -252,6 +252,15 @@ export function VoiceRoomPage({ roomId, selfUserId, onExitRoom }: VoiceRoomPageP
               <Radio className="h-3 w-3" />
               {micState.connectionAvailable ? 'Live' : 'Connecting'}
             </Badge>
+            <Badge
+              variant="blue"
+              className="hidden sm:inline-flex"
+            >
+              <Lock className="h-3 w-3" />
+              <span title="Peer-to-peer WebRTC voice is end-to-end encrypted using DTLS-SRTP. Audio never passes through Supabase or Vercel.">
+                E2E Encrypted
+              </span>
+            </Badge>
           </div>
 
           <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-400">

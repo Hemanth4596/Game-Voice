@@ -69,7 +69,7 @@ export function AppShell({ children }: AppShellProps) {
       <footer className="border-t border-slate-800/60 py-5">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 text-xs text-slate-500 sm:flex-row sm:px-6">
           <span>GameVoice • Audio-only browser voice rooms</span>
-          <span>No video • No chat • No installs • Free-tier architecture</span>
+          <span>End-to-end encrypted (WebRTC DTLS-SRTP) • Audio-only • Free-tier</span>
         </div>
       </footer>
 

@@ -57,7 +57,7 @@ export function LandingPage() {
       {/* Hero */}
       <section className="flex flex-col items-center text-center">
         <Badge variant="violet" className="mb-5">
-          Zero-install • Guest access • Audio-only
+          Zero-install • End-to-end encrypted • Audio-only
         </Badge>
 
         <h1 className="max-w-2xl text-4xl font-bold tracking-tight text-white sm:text-5xl md:text-6xl">
