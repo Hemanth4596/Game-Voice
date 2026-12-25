@@ -56,7 +56,12 @@ export class WebRTCEngine {
     }
 
     for (const [, entry] of this.peers) {
-      const sender = entry.pc.getSenders().find((s) => s.track?.kind === 'audio' || !s.track);
+      const audioTransceiver = entry.pc
+        .getTransceivers()
+        .find((t) => t.receiver.track?.kind === 'audio' || t.sender.track?.kind === 'audio');
+      const sender =
+        audioTransceiver?.sender ??
+        entry.pc.getSenders().find((s) => s.track?.kind === 'audio' || !s.track);
       if (sender) {
         sender.replaceTrack(track).catch(() => {
           // Track replacement can fail briefly during teardown.
@@ -202,11 +207,15 @@ export class WebRTCEngine {
     this.peers.set(peerId, entry);
     this.onPeerStatusChange(peerId, 'connecting');
 
-    if (this.localStream) {
+    if (this.localStream && this.localStream.getAudioTracks().length > 0) {
       for (const track of this.localStream.getAudioTracks()) {
         track.enabled = this.audioAllowed;
         pc.addTrack(track, this.localStream);
       }
+    } else {
+      // Always create an audio transceiver so negotiation fires immediately even
+      // while getUserMedia() is pending or when a peer joins in listen-only mode.
+      pc.addTransceiver('audio', { direction: 'sendrecv' });
     }
 
     pc.onicecandidate = ({ candidate }) => {
@@ -240,8 +249,7 @@ export class WebRTCEngine {
     };
 
     pc.ontrack = (event) => {
-      const [remoteStream] = event.streams;
-      if (!remoteStream) return;
+      const remoteStream = event.streams[0] ?? new MediaStream([event.track]);
       entry.audioEl.srcObject = remoteStream;
       entry.audioEl.play().catch(() => {
         // Browser autoplay policy may require user gesture if joined silently.
