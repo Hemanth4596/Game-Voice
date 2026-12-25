@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-obsidian: #05070d;
+  --color-navy-950: #080c17;
+  --color-navy-900: #0d1324;
+  --color-navy-800: #141c33;
+  --color-navy-700: #1f2a4a;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: var(--font-sans);
+    background-color: #05070d;
+    color: #f1f5f9;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+/* Subtle ambient gaming backdrop without heavy GPU usage */
+.gv-backdrop {
+  background-image:
+    radial-gradient(ellipse 65% 45% at 20% 0%, rgba(139, 92, 246, 0.14), transparent 60%),
+    radial-gradient(ellipse 55% 40% at 85% 10%, rgba(59, 130, 246, 0.12), transparent 55%);
+}
+
+/* Minimal custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.35);
+}
