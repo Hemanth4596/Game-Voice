@@ -211,10 +211,12 @@ export function VoiceRoomPage({ roomId, selfUserId, onExitRoom }: VoiceRoomPageP
             <Badge variant="amber" className="mb-3">
               Waiting Room
             </Badge>
-            <h1 className="text-2xl font-bold text-white">{room.roomName}</h1>
+            <h1 className="text-2xl font-bold text-white">
+              Please wait — you&apos;re in the waiting room
+            </h1>
             <p className="mt-2 text-sm text-slate-400">
-              You&apos;re in the waiting room. The room owner or a moderator will let you in
-              shortly.
+              Someone in <span className="font-medium text-slate-200">{room.roomName}</span> should
+              let you in soon.
             </p>
             <p className="mt-2 font-mono text-xs text-slate-500">Room ID: {room.id}</p>
           </div>
