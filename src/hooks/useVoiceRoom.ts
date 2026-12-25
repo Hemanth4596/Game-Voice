@@ -30,22 +30,32 @@ interface UseVoiceRoomParams {
   }) => void;
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
 function createSpeakingMonitor(
   stream: MediaStream,
   onSpeakingChange: (speaking: boolean) => void,
 ): () => void {
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return () => {};
+  const ctx = getSharedAudioContext();
+  if (!ctx) return () => {};
 
-  const ctx = new AudioCtx();
-  if (ctx.state === 'suspended') {
-    ctx.resume().catch(() => {});
-  }
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
-  analyser.fftSize = 256;
+  analyser.fftSize = 128;
   analyser.smoothingTimeConstant = 0.6;
   source.connect(analyser);
 
@@ -64,13 +74,12 @@ function createSpeakingMonitor(
       lastSpeaking = speaking;
       onSpeakingChange(speaking);
     }
-  }, 120);
+  }, 140);
 
   return () => {
     window.clearInterval(timer);
     source.disconnect();
     analyser.disconnect();
-    ctx.close().catch(() => {});
   };
 }
 
