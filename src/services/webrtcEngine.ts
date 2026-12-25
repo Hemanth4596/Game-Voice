@@ -136,8 +136,18 @@ export class WebRTCEngine {
         }
 
         entry.isSettingRemoteAnswerPending = signal.kind === 'answer';
-        await entry.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-        entry.isSettingRemoteAnswerPending = false;
+        try {
+          if (offerCollision && polite && entry.pc.signalingState !== 'stable') {
+            await Promise.all([
+              entry.pc.setLocalDescription({ type: 'rollback' }),
+              entry.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp)),
+            ]);
+          } else {
+            await entry.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+          }
+        } finally {
+          entry.isSettingRemoteAnswerPending = false;
+        }
 
         // Flush any ICE candidates received before remote description was set.
         if (entry.pendingCandidates.length > 0) {
@@ -230,6 +240,9 @@ export class WebRTCEngine {
     };
 
     pc.onnegotiationneeded = async () => {
+      if (entry.makingOffer || pc.signalingState !== 'stable') {
+        return;
+      }
       try {
         entry.makingOffer = true;
         await pc.setLocalDescription();

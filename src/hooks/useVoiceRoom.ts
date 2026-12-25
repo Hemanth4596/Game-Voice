@@ -40,6 +40,9 @@ function createSpeakingMonitor(
   if (!AudioCtx) return () => {};
 
   const ctx = new AudioCtx();
+  if (ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 256;
@@ -272,6 +275,18 @@ export function useVoiceRoom({
             next.delete(peerId);
             return next;
           });
+          setPeerStatuses((prev) => {
+            if (!(peerId in prev)) return prev;
+            const next = { ...prev };
+            delete next[peerId];
+            return next;
+          });
+          setSpeakingMap((prev) => {
+            if (!(peerId in prev)) return prev;
+            const next = { ...prev };
+            delete next[peerId];
+            return next;
+          });
           engine?.removePeer(peerId);
           speakingCleanupsRef.current.get(peerId)?.();
           speakingCleanupsRef.current.delete(peerId);
@@ -458,6 +473,11 @@ export function useVoiceRoom({
           });
 
         // Capture real microphone stream in parallel (audio only, admitted members only).
+        if (amWaiting) {
+          setOnlineUserIds(new Set());
+          setPeerStatuses({});
+          setSpeakingMap({});
+        }
         if (!amWaiting && engine) {
           if (isWebRTCSupported()) {
             navigator.mediaDevices
@@ -628,6 +648,22 @@ export function useVoiceRoom({
     localSpeaking,
     speakingMap,
   ]);
+
+  // Broadcast peer_leave cleanly if the browser tab is closed without clicking Leave.
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      const ch = channelRef.current;
+      if (ch && ch.state === 'joined') {
+        ch.send({
+          type: 'broadcast',
+          event: 'peer_leave',
+          payload: { from: selfUserId },
+        });
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [selfUserId]);
 
   const reconnect = useCallback(() => {
     setReconnectTick((prev) => prev + 1);
