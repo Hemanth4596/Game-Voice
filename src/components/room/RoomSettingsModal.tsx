@@ -46,6 +46,7 @@ export function RoomSettingsModal({
   const [roomName, setRoomName] = useState(room.roomName);
   const [maxParticipants, setMaxParticipants] = useState(room.maxParticipants);
   const [isLocked, setIsLocked] = useState(room.isLocked);
+  const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(Boolean(room.waitingRoomEnabled));
   const [rotatedPassword, setRotatedPassword] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -58,6 +59,7 @@ export function RoomSettingsModal({
     setRoomName(room.roomName);
     setMaxParticipants(room.maxParticipants);
     setIsLocked(room.isLocked);
+    setWaitingRoomEnabled(Boolean(room.waitingRoomEnabled));
     setConfirmDelete(false);
     setRotatedPassword(null);
 
@@ -85,6 +87,7 @@ export function RoomSettingsModal({
         roomName: check.sanitized,
         isLocked,
         maxParticipants,
+        waitingRoomEnabled,
       });
       onBroadcast('room_updated', {});
       onRoomUpdated();
@@ -233,6 +236,49 @@ export function RoomSettingsModal({
               onClick={() => setIsLocked((prev) => !prev)}
             >
               {isLocked ? 'Unlock' : 'Lock'}
+            </Button>
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#080c17] p-3">
+            <div>
+              <p className="text-sm text-slate-200">Waiting Room</p>
+              <p className="text-[11px] text-slate-500">
+                {waitingRoomEnabled
+                  ? 'New members wait for approval'
+                  : 'New members enter voice directly'}
+              </p>
+            </div>
+            <Button
+              variant={waitingRoomEnabled ? 'primary' : 'secondary'}
+              size="sm"
+              disabled={saving || (myRole !== 'owner' && myRole !== 'moderator')}
+              onClick={async () => {
+                const next = !waitingRoomEnabled;
+                setWaitingRoomEnabled(next);
+                if (!isOwner) {
+                  setSaving(true);
+                  try {
+                    await updateRoomSettings(room.id, { waitingRoomEnabled: next });
+                    onBroadcast('room_updated', {});
+                    onRoomUpdated();
+                    onNotify({
+                      type: 'success',
+                      title: next ? 'Waiting Room enabled' : 'Waiting Room disabled',
+                    });
+                  } catch (err) {
+                    setWaitingRoomEnabled(!next);
+                    onNotify({
+                      type: 'error',
+                      title: 'Could not update Waiting Room',
+                      description: err instanceof Error ? err.message : undefined,
+                    });
+                  } finally {
+                    setSaving(false);
+                  }
+                }
+              }}
+            >
+              {waitingRoomEnabled ? 'On' : 'Off'}
             </Button>
           </div>
 

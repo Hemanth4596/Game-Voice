@@ -1,5 +1,7 @@
 export type Role = 'owner' | 'moderator' | 'member';
 
+export type MembershipStatus = 'admitted' | 'waiting';
+
 export type RoomStatus = 'active' | 'expired' | 'deleted';
 
 export type MicrophoneMode = 'normal' | 'push-to-talk';
@@ -31,6 +33,7 @@ export interface RoomSummary {
   createdAt: string;
   expiresAt: string;
   isLocked: boolean;
+  waitingRoomEnabled?: boolean;
   maxParticipants: number;
   status: RoomStatus;
 }
@@ -48,6 +51,7 @@ export interface Participant {
   role: Role;
   selfMuted: boolean;
   moderationMuted: boolean;
+  membershipStatus?: MembershipStatus;
   isSpeaking: boolean;
   connectionStatus: ConnectionStatus;
   joinedAt: string;

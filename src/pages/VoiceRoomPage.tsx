@@ -1,4 +1,5 @@
 import {
+  Check,
   Clock,
   Copy,
   Crown,
@@ -17,6 +18,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { RoomSettingsModal } from '../components/room/RoomSettingsModal';
@@ -26,7 +28,7 @@ import { Card } from '../components/ui/Card';
 import { Modal } from '../components/ui/Modal';
 import { useApp } from '../context/AppContext';
 import { useVoiceRoom } from '../hooks/useVoiceRoom';
-import { moderateMember, type ModerationAction } from '../services/roomService';
+import { moderateMember, updateRoomSettings, type ModerationAction } from '../services/roomService';
 import type { Participant } from '../types';
 import { describeMicrophoneBlockReason } from '../utils/microphone';
 import { copyToClipboard, formatKeyCode } from '../utils/validation';
@@ -147,6 +149,90 @@ export function VoiceRoomPage({ roomId, selfUserId, onExitRoom }: VoiceRoomPageP
   }
 
   const isAdmin = me.role === 'owner' || me.role === 'moderator';
+  const admittedParticipants = participants.filter((p) => p.membershipStatus !== 'waiting');
+  const waitingParticipants = participants.filter((p) => p.membershipStatus === 'waiting');
+
+  async function handleWaitingAction(targetUserId: string, action: 'admit' | 'deny_waiting' | 'move_to_waiting', label: string) {
+    if (!room) return;
+    try {
+      await moderateMember(room.id, targetUserId, action);
+      broadcastEvent('moderation_event', { targetUserId, action });
+      await refreshState();
+      pushToast({
+        type: 'success',
+        title:
+          action === 'admit'
+            ? 'Participant admitted'
+            : action === 'deny_waiting'
+              ? 'Removed from waiting room'
+              : 'Moved to waiting room',
+        description: label,
+      });
+    } catch (err) {
+      pushToast({
+        type: 'error',
+        title: 'Waiting room action failed',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
+  }
+
+  async function handleToggleWaitingRoom() {
+    if (!room || !isAdmin) return;
+    const next = !room.waitingRoomEnabled;
+    try {
+      await updateRoomSettings(room.id, { waitingRoomEnabled: next });
+      broadcastEvent('room_updated', {});
+      await refreshState();
+      pushToast({
+        type: 'info',
+        title: next ? 'Waiting Room enabled' : 'Waiting Room disabled',
+        description: next
+          ? 'New members will wait for approval before joining voice.'
+          : 'New members can enter voice directly.',
+      });
+    } catch (err) {
+      pushToast({
+        type: 'error',
+        title: 'Could not toggle Waiting Room',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
+  }
+
+  if (me.membershipStatus === 'waiting') {
+    return (
+      <div className="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center gap-6 py-8">
+        <Card padding="lg" className="w-full space-y-5 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
+            <Clock className="h-7 w-7" />
+          </div>
+          <div>
+            <Badge variant="amber" className="mb-3">
+              Waiting Room
+            </Badge>
+            <h1 className="text-2xl font-bold text-white">{room.roomName}</h1>
+            <p className="mt-2 text-sm text-slate-400">
+              You&apos;re in the waiting room. The room owner or a moderator will let you in
+              shortly.
+            </p>
+            <p className="mt-2 font-mono text-xs text-slate-500">Room ID: {room.id}</p>
+          </div>
+          <div className="flex items-center justify-center gap-2 text-xs text-slate-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-400" />
+            <span>
+              {micState.connectionAvailable
+                ? 'Connected — waiting for approval…'
+                : `Signaling: ${signalingState}`}
+            </span>
+          </div>
+          <Button variant="danger" fullWidth leftIcon={<LogOut className="h-4 w-4" />} onClick={handleLeave}>
+            Leave Waiting Room
+          </Button>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6">
@@ -182,7 +268,7 @@ export function VoiceRoomPage({ roomId, selfUserId, onExitRoom }: VoiceRoomPageP
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5 text-violet-400" />
               <span className="font-mono text-slate-200">
-                {participants.length}/{room.maxParticipants}
+                {admittedParticipants.length}/{room.maxParticipants}
               </span>
             </span>
 
@@ -195,14 +281,24 @@ export function VoiceRoomPage({ roomId, selfUserId, onExitRoom }: VoiceRoomPageP
 
         <div className="flex items-center gap-2">
           {isAdmin ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Settings className="h-4 w-4" />}
-              onClick={() => setSettingsOpen(true)}
-            >
-              Room Admin
-            </Button>
+            <>
+              <Button
+                variant={room.waitingRoomEnabled ? 'primary' : 'secondary'}
+                size="sm"
+                leftIcon={<Clock className="h-4 w-4" />}
+                onClick={handleToggleWaitingRoom}
+              >
+                Waiting: {room.waitingRoomEnabled ? 'On' : 'Off'}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Settings className="h-4 w-4" />}
+                onClick={() => setSettingsOpen(true)}
+              >
+                Room Admin
+              </Button>
+            </>
           ) : null}
           <Button
             variant="danger"
@@ -226,9 +322,51 @@ export function VoiceRoomPage({ roomId, selfUserId, onExitRoom }: VoiceRoomPageP
         </div>
       ) : null}
 
+      {/* Waiting Room Queue (Owner & Moderators) */}
+      {isAdmin && waitingParticipants.length > 0 ? (
+        <Card padding="md" className="border-amber-500/30 bg-amber-500/5">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-amber-400" />
+              <h2 className="text-sm font-semibold text-amber-100">
+                Waiting Room ({waitingParticipants.length})
+              </h2>
+            </div>
+            <Badge variant="amber">Needs approval</Badge>
+          </div>
+          <div className="space-y-2">
+            {waitingParticipants.map((wp) => (
+              <div
+                key={wp.userId}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#080c17] px-3.5 py-2.5"
+              >
+                <span className="text-sm font-medium text-white">{wp.displayName}</span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    leftIcon={<Check className="h-3.5 w-3.5" />}
+                    onClick={() => handleWaitingAction(wp.userId, 'admit', wp.displayName)}
+                  >
+                    Admit
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<X className="h-3.5 w-3.5" />}
+                    onClick={() => handleWaitingAction(wp.userId, 'deny_waiting', wp.displayName)}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
       {/* Participant Grid */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {participants.map((p) => {
+        {admittedParticipants.map((p) => {
           const isSelf = p.userId === selfUserId;
           const clickable = !isSelf && (me.role === 'owner' || (me.role === 'moderator' && p.role === 'member'));
 
@@ -413,6 +551,15 @@ export function VoiceRoomPage({ roomId, selfUserId, onExitRoom }: VoiceRoomPageP
                 Moderation Mute
               </Button>
             )}
+
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Clock className="h-4 w-4 text-amber-400" />}
+              onClick={() => handleModeration('move_to_waiting')}
+            >
+              Move to Waiting
+            </Button>
 
             <Button
               variant="secondary"

@@ -203,6 +203,8 @@ export function useVoiceRoom({
         setModerationMuted(state.me.moderationMuted);
         setLoading(false);
 
+        const amWaiting = state.me.membershipStatus === 'waiting';
+
         const supabase = getSupabaseClient();
         setSignalingState('authenticating');
         const { data: sessionData } = await supabase.auth.getSession();
@@ -224,28 +226,31 @@ export function useVoiceRoom({
         });
         channelRef.current = channel;
 
-        const engine = new WebRTCEngine({
-          selfUserId,
-          onSignal: (signal) => {
-            if (channel.state === 'joined') {
-              channel.send({
-                type: 'broadcast',
-                event: 'webrtc_signal',
-                payload: signal,
-              });
-            }
-          },
-          onPeerStatusChange: (peerId, status) => {
-            setPeerStatuses((prev) => ({ ...prev, [peerId]: status }));
-          },
-          onRemoteStream: (peerId, stream) => {
-            speakingCleanupsRef.current.get(peerId)?.();
-            const cleanup = createSpeakingMonitor(stream, (speaking) => {
-              setSpeakingMap((prev) => ({ ...prev, [peerId]: speaking }));
+        // Only initialize WebRTC audio engine for admitted participants.
+        const engine = amWaiting
+          ? null
+          : new WebRTCEngine({
+              selfUserId,
+              onSignal: (signal) => {
+                if (channel.state === 'joined') {
+                  channel.send({
+                    type: 'broadcast',
+                    event: 'webrtc_signal',
+                    payload: signal,
+                  });
+                }
+              },
+              onPeerStatusChange: (peerId, status) => {
+                setPeerStatuses((prev) => ({ ...prev, [peerId]: status }));
+              },
+              onRemoteStream: (peerId, stream) => {
+                speakingCleanupsRef.current.get(peerId)?.();
+                const cleanup = createSpeakingMonitor(stream, (speaking) => {
+                  setSpeakingMap((prev) => ({ ...prev, [peerId]: speaking }));
+                });
+                speakingCleanupsRef.current.set(peerId, cleanup);
+              },
             });
-            speakingCleanupsRef.current.set(peerId, cleanup);
-          },
-        });
         engineRef.current = engine;
 
         const markPeerOnline = (peerId: string) => {
@@ -256,7 +261,7 @@ export function useVoiceRoom({
             next.add(peerId);
             return next;
           });
-          engine.ensurePeer(peerId);
+          engine?.ensurePeer(peerId);
         };
 
         const markPeerOffline = (peerId: string) => {
@@ -267,7 +272,7 @@ export function useVoiceRoom({
             next.delete(peerId);
             return next;
           });
-          engine.removePeer(peerId);
+          engine?.removePeer(peerId);
           speakingCleanupsRef.current.get(peerId)?.();
           speakingCleanupsRef.current.delete(peerId);
         };
@@ -315,6 +320,7 @@ export function useVoiceRoom({
             }
           })
           .on('broadcast', { event: 'webrtc_signal' }, ({ payload }) => {
+            if (!engine) return;
             const sig = payload as SignalPayload;
             if (sig.from && sig.from !== selfUserId) {
               markPeerOnline(sig.from);
@@ -344,10 +350,42 @@ export function useVoiceRoom({
               }
             } else if (
               event.targetUserId &&
-              (event.action === 'kick' || event.action === 'ban') &&
+              (event.action === 'kick' || event.action === 'ban' || event.action === 'deny_waiting') &&
               event.targetUserId !== selfUserId
             ) {
               setMembers((prev) => prev.filter((m) => m.userId !== event.targetUserId));
+            } else if (event.targetUserId && event.action === 'admit') {
+              setMembers((prev) =>
+                prev.map((m) =>
+                  m.userId === event.targetUserId ? { ...m, membershipStatus: 'admitted' } : m,
+                ),
+              );
+              if (event.targetUserId === selfUserId) {
+                onNotifyRef.current({
+                  type: 'success',
+                  title: 'Admitted to room',
+                  description: 'Connecting your voice audio…',
+                });
+                setReconnectTick((prev) => prev + 1);
+                return;
+              }
+            } else if (event.targetUserId && event.action === 'move_to_waiting') {
+              setMembers((prev) =>
+                prev.map((m) =>
+                  m.userId === event.targetUserId ? { ...m, membershipStatus: 'waiting' } : m,
+                ),
+              );
+              if (event.targetUserId !== selfUserId) {
+                markPeerOffline(event.targetUserId);
+              } else {
+                onNotifyRef.current({
+                  type: 'warning',
+                  title: 'Moved to Waiting Room',
+                  description: 'Wait for the owner or a moderator to let you back in.',
+                });
+                setReconnectTick((prev) => prev + 1);
+                return;
+              }
             }
             refreshState();
             if (event.targetUserId === selfUserId) {
@@ -363,13 +401,15 @@ export function useVoiceRoom({
                   title: 'Moderation mute lifted',
                   description: 'You can unmute yourself again.',
                 });
-              } else if (event.action === 'kick' || event.action === 'ban') {
+              } else if (event.action === 'kick' || event.action === 'ban' || event.action === 'deny_waiting') {
                 if (!exitedRef.current) {
                   exitedRef.current = true;
                   onKickedRef.current(
                     event.action === 'ban'
                       ? 'You were banned from this room.'
-                      : 'You were kicked from this room.',
+                      : event.action === 'deny_waiting'
+                        ? 'You were removed from the waiting room.'
+                        : 'You were kicked from this room.',
                   );
                 }
               }
@@ -382,12 +422,21 @@ export function useVoiceRoom({
 
             if (status === 'SUBSCRIBED') {
               setConnectionAvailable(true);
-              // Announce presence to all existing peers in the room.
-              channel.send({
-                type: 'broadcast',
-                event: 'peer_hello',
-                payload: { from: selfUserId },
-              });
+              if (!amWaiting) {
+                // Announce presence to all existing peers in the room.
+                channel.send({
+                  type: 'broadcast',
+                  event: 'peer_hello',
+                  payload: { from: selfUserId },
+                });
+              } else {
+                // Notify admins so the waiting queue updates immediately.
+                channel.send({
+                  type: 'broadcast',
+                  event: 'room_updated',
+                  payload: {},
+                });
+              }
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
               setConnectionAvailable(false);
               if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
@@ -408,50 +457,54 @@ export function useVoiceRoom({
             }
           });
 
-        // Capture real microphone stream in parallel (audio only).
-        if (isWebRTCSupported()) {
-          navigator.mediaDevices
-            .getUserMedia({
-              audio: {
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true,
-                ...(audioSettings.selectedDeviceId && audioSettings.selectedDeviceId !== 'default'
-                  ? { deviceId: { ideal: audioSettings.selectedDeviceId } }
-                  : {}),
-              },
-              video: false,
-            })
-            .then((stream) => {
-              if (cancelled) {
-                stream.getTracks().forEach((t) => t.stop());
-                return;
-              }
-              engine.setLocalStream(stream);
-              setMicrophonePermissionGranted(true);
+        // Capture real microphone stream in parallel (audio only, admitted members only).
+        if (!amWaiting && engine) {
+          if (isWebRTCSupported()) {
+            navigator.mediaDevices
+              .getUserMedia({
+                audio: {
+                  echoCancellation: true,
+                  noiseSuppression: true,
+                  autoGainControl: true,
+                  ...(audioSettings.selectedDeviceId && audioSettings.selectedDeviceId !== 'default'
+                    ? { deviceId: { ideal: audioSettings.selectedDeviceId } }
+                    : {}),
+                },
+                video: false,
+              })
+              .then((stream) => {
+                if (cancelled) {
+                  stream.getTracks().forEach((t) => t.stop());
+                  return;
+                }
+                engine.setLocalStream(stream);
+                setMicrophonePermissionGranted(true);
 
-              const cleanupLocal = createSpeakingMonitor(stream, (speaking) => {
-                setLocalSpeaking(speaking);
+                const cleanupLocal = createSpeakingMonitor(stream, (speaking) => {
+                  setLocalSpeaking(speaking);
+                });
+                speakingCleanupsRef.current.set(selfUserId, cleanupLocal);
+              })
+              .catch(() => {
+                if (cancelled) return;
+                setMicrophonePermissionGranted(false);
+                onNotifyRef.current({
+                  type: 'warning',
+                  title: 'Microphone unavailable',
+                  description:
+                    'You joined in listen-only mode. Allow microphone access in browser settings to speak.',
+                });
               });
-              speakingCleanupsRef.current.set(selfUserId, cleanupLocal);
-            })
-            .catch(() => {
-              if (cancelled) return;
-              setMicrophonePermissionGranted(false);
-              onNotifyRef.current({
-                type: 'warning',
-                title: 'Microphone unavailable',
-                description:
-                  'You joined in listen-only mode. Allow microphone access in browser settings to speak.',
-              });
+          } else {
+            setMicrophonePermissionGranted(false);
+            onNotifyRef.current({
+              type: 'error',
+              title: 'WebRTC unsupported',
+              description: 'Your browser does not support WebRTC audio.',
             });
+          }
         } else {
           setMicrophonePermissionGranted(false);
-          onNotifyRef.current({
-            type: 'error',
-            title: 'WebRTC unsupported',
-            description: 'Your browser does not support WebRTC audio.',
-          });
         }
       } catch (err) {
         if (!cancelled) {

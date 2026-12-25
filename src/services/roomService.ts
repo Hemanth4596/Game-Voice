@@ -1,6 +1,7 @@
 import { getSupabaseClient } from '../lib/supabase';
 import type {
   CreatedRoomCredentials,
+  MembershipStatus,
   ModerationLogEntry,
   Role,
   RoomSummary,
@@ -13,6 +14,7 @@ export interface RoomMemberRecord {
   role: Role;
   selfMuted: boolean;
   moderationMuted: boolean;
+  membershipStatus?: MembershipStatus;
   joinedAt: string;
 }
 
@@ -39,6 +41,9 @@ export interface RoomBanEntry {
 export type ModerationAction =
   | 'mute'
   | 'unmute'
+  | 'admit'
+  | 'deny_waiting'
+  | 'move_to_waiting'
   | 'kick'
   | 'ban'
   | 'promote'
@@ -51,6 +56,7 @@ export async function createRoom(
   maxParticipants: number,
   customRoomId?: string,
   customPassword?: string,
+  waitingRoomEnabled = false,
 ): Promise<CreatedRoomCredentials> {
   const supabase = getSupabaseClient();
   const { data, error } = await supabase.rpc('create_room', {
@@ -59,6 +65,7 @@ export async function createRoom(
     p_max_participants: maxParticipants,
     p_custom_room_id: customRoomId?.trim() || null,
     p_custom_password: customPassword?.trim() || null,
+    p_waiting_room_enabled: waitingRoomEnabled,
   });
 
   if (error || !data) {
@@ -206,7 +213,12 @@ export async function listModerationLogs(roomId: string): Promise<ModerationLogE
 
 export async function updateRoomSettings(
   roomId: string,
-  patch: { roomName?: string; isLocked?: boolean; maxParticipants?: number },
+  patch: {
+    roomName?: string;
+    isLocked?: boolean;
+    maxParticipants?: number;
+    waitingRoomEnabled?: boolean;
+  },
 ): Promise<RoomSummary> {
   const supabase = getSupabaseClient();
   const { data, error } = await supabase.rpc('update_room_settings', {
@@ -214,6 +226,7 @@ export async function updateRoomSettings(
     p_room_name: patch.roomName ?? null,
     p_is_locked: patch.isLocked ?? null,
     p_max_participants: patch.maxParticipants ?? null,
+    p_waiting_room_enabled: patch.waitingRoomEnabled ?? null,
   });
 
   if (error || !data) {

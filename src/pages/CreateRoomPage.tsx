@@ -44,6 +44,7 @@ export function CreateRoomPage() {
   const [roomNameEdited, setRoomNameEdited] = useState(false);
   const [customRoomId, setCustomRoomId] = useState('');
   const [customPassword, setCustomPassword] = useState('');
+  const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(false);
   const [maxParticipants, setMaxParticipants] = useState(DEFAULT_ROOM_CAPACITY);
   const [errors, setErrors] = useState<{
     displayName?: string;
@@ -97,6 +98,7 @@ export function CreateRoomPage() {
         maxParticipants,
         idCheck.sanitized,
         passCheck.sanitized,
+        waitingRoomEnabled,
       );
       setCreated({ creds, userId: user.id });
       pushToast({
@@ -348,6 +350,35 @@ export function CreateRoomPage() {
             <p className="text-xs text-slate-500">
               Includes you as the room owner. Enforced atomically on the backend.
             </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#080c17] p-3.5">
+            <div>
+              <p className="text-sm font-medium text-slate-100">Waiting Room</p>
+              <p className="text-xs text-slate-400">
+                Off by default. When on, new members wait for owner or moderator approval before
+                joining voice.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={waitingRoomEnabled}
+              onClick={() => setWaitingRoomEnabled((prev) => !prev)}
+              className={[
+                'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors',
+                waitingRoomEnabled
+                  ? 'border-violet-400/60 bg-violet-600'
+                  : 'border-slate-700 bg-slate-800',
+              ].join(' ')}
+            >
+              <span
+                className={[
+                  'inline-block h-4 w-4 rounded-full bg-white transition-transform',
+                  waitingRoomEnabled ? 'translate-x-6' : 'translate-x-1',
+                ].join(' ')}
+              />
+            </button>
           </div>
 
           <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#080c17] px-3.5 py-2.5 text-xs text-slate-400">
